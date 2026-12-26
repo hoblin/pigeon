@@ -1,0 +1,4 @@
+version: 1
+bundleID: com.example.pigeon
+infoPath: Info.plist
+iconPath: Sources/PigeonUI/Resources/AppIcon.png

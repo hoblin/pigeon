@@ -1,0 +1,9 @@
+[Unit]
+Description=Pigeon: check hourly whether the iPhone app needs a reinstall
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

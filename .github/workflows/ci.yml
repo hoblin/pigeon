@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GGML_NATIVE: "OFF"
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          env-vars: GGML
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pigeond
+          path: core/target/debug/pigeond
+          retention-days: 1
+
+  extension:
+    needs: core
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: pigeond
+          path: ${{ runner.temp }}/bin
+      - run: chmod +x "$RUNNER_TEMP/bin/pigeond"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: PIGEOND="$RUNNER_TEMP/bin/pigeond" npm test
+
+  kit:
+    needs: core
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.4
+    env:
+      PIGEOND_URL: ws://127.0.0.1:8780
+      PIGEON_PROJECT: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: pigeond
+          path: ${{ runner.temp }}/bin
+      - run: apt-get update && apt-get install -y --no-install-recommends python3
+      - name: Start pigeond on the stand-in Pi, Tailscale and transcription
+        run: |
+          chmod +x "$RUNNER_TEMP/bin/pigeond"
+          mkdir -p "$RUNNER_TEMP/sessions"
+          core/stand-in/stt 8781 > "$RUNNER_TEMP/stt.log" 2>&1 &
+          "$RUNNER_TEMP/bin/pigeond" --pi "$PWD/core/stand-in/pi" --tailscale "$PWD/core/stand-in/tailscale" \
+            --trash "$PWD/core/stand-in/trash" --stt-url http://127.0.0.1:8781/v1/audio/transcriptions \
+            --session-dir "$RUNNER_TEMP/sessions" --socket "$RUNNER_TEMP/pigeon.sock" > "$RUNNER_TEMP/pigeond.log" 2>&1 &
+          for port in 8780 8781; do
+            timeout 30 bash -c "until (: </dev/tcp/127.0.0.1/$port) 2>/dev/null; do sleep 0.1; done"
+          done
+      - name: Run the Kit tests against pigeond
+        run: PIGEON_SESSIONS="$RUNNER_TEMP/sessions" swift test
+        working-directory: ios
+      - if: failure()
+        run: cat "$RUNNER_TEMP/pigeond.log" "$RUNNER_TEMP/stt.log"

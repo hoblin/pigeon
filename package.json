@@ -1,0 +1,16 @@
+{
+  "name": "pigeon",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "scripts": {
+    "test": "node --test --test-timeout=10000"
+  },
+  "pi": {
+    "extensions": ["./pi-extension/pigeon.ts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}

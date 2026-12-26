@@ -1,0 +1,13 @@
+[
+ {
+  "role": "compactionSummary",
+  "summary": "S",
+  "tokensBefore": 50,
+  "timestamp": 1793271600000
+ },
+ {
+  "role": "user",
+  "content": "three",
+  "timestamp": 4
+ }
+]

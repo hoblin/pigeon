@@ -1,0 +1,13 @@
+#!/bin/sh
+if [ -n "$USBMUXD_SOCKET_ADDRESS" ]; then link=wifi; else link=cable; fi
+case "$1 $2" in
+  "devices --no-wait")
+    case " $STAND_IN_PHONE " in
+      *" $link "*) echo "iPhone [$link]: 00000000-0000000000000000" ;;
+    esac
+    ;;
+  "dev run")
+    echo "install $(git rev-parse HEAD:ios) $link" >>"$STAND_IN_LOG"
+    exit "${STAND_IN_INSTALL_EXIT:-0}"
+    ;;
+esac

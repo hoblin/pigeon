@@ -1,0 +1,11 @@
+[Unit]
+Description=Pigeon: reinstall the app on the iPhone when ios/ changed in its checkout or the profile ages
+Wants=netmuxd.service
+After=netmuxd.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%E/pigeon/pigeon.env
+ExecStart=%h/.local/share/pigeon/refresh/pigeon-refresh
+Environment=USBMUXD_SOCKET_ADDRESS=UNIX:%t/netmuxd.sock
+TimeoutStartSec=30min

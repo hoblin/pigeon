@@ -1,0 +1,9 @@
+{"type":"session","version":3,"id":"fixture","timestamp":"2026-10-29T10:00:00.000Z","cwd":"/tmp"}
+{"type":"message","id":"u1","parentId":null,"timestamp":"2026-10-29T10:00:00.000Z","message":{"role":"user","content":"one","timestamp":1}}
+{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-10-29T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"two"}],"timestamp":2,"stopReason":"stop"}}
+{"type":"message","id":"u2","parentId":"a1","timestamp":"2026-10-29T10:00:00.000Z","message":{"role":"user","content":"three","timestamp":3}}
+{"type":"message","id":"a2","parentId":"u2","timestamp":"2026-10-29T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"four"}],"timestamp":4,"stopReason":"stop"}}
+{"type":"compaction","id":"c1","parentId":"a2","timestamp":"2026-10-29T11:00:00.000Z","summary":"FIRST","firstKeptEntryId":"u2","tokensBefore":10,"systemMessage":{"role":"system","content":"OLD","toolsAdded":[],"timestamp":7}}
+{"type":"message","id":"u3","parentId":"c1","timestamp":"2026-10-29T10:00:00.000Z","message":{"role":"user","content":"five","timestamp":5}}
+{"type":"compaction","id":"c2","parentId":"u3","timestamp":"2026-10-29T12:00:00.000Z","summary":"SECOND","firstKeptEntryId":"u2","tokensBefore":20}
+{"type":"message","id":"a3","parentId":"c2","timestamp":"2026-10-29T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"six"}],"timestamp":6,"stopReason":"stop"}}

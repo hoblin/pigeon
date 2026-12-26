@@ -1,0 +1,10 @@
+[Unit]
+Description=netmuxd: iPhones on the local Wi-Fi for xtool
+
+[Service]
+ExecStart=%h/.cargo/bin/netmuxd --socket-path %t/netmuxd.sock --disable-usb
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

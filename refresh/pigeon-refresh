@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+state=${XDG_STATE_HOME:-$HOME/.local/state}/pigeon-refresh
+mkdir -p "$state"
+
+if [[ -n ${PIGEON_REFRESH_BRANCH:-} ]]; then
+  git pull --quiet --ff-only origin "$PIGEON_REFRESH_BRANCH" || true
+fi
+tree=$(git rev-parse HEAD:ios)
+installed_at=$(date -r "$state/installed" +%s 2>/dev/null || date +%s)
+elapsed=$(($(date +%s) - installed_at))
+age=$((elapsed / 86400))
+
+if [[ $tree == "$(cat "$state/installed" 2>/dev/null)" ]] && ((age < 3)); then
+  exit 0
+fi
+
+reachable() {
+  [[ -n $(xtool devices --no-wait) ]]
+}
+
+reinstall() {
+  [[ -f ios/xtool.yml ]] || { echo "ios/xtool.yml is missing: copy ios/xtool.example.yml and set the bundle ID" >&2; return 1; }
+  reachable || { unset USBMUXD_SOCKET_ADDRESS && reachable; } || return 1
+  (cd ios && timeout 15m xtool dev run) && echo "$tree" >"$state/installed" && rm -f "$state/warned"
+}
+
+reinstall && exit 0
+
+left=$(((7 * 86400 - elapsed + 86399) / 86400))
+left=$((left > 0 ? left : 0))
+if ((left <= 3)) && [[ $left != "$(cat "$state/warned" 2>/dev/null)" ]]; then
+  notify-send -u critical "Pigeon could not be reinstalled on the iPhone" \
+    "Days left before it stops launching: $left. The phone may be away from this computer's Wi-Fi and cable, or the build failed: journalctl --user -u pigeon-refresh."
+  echo "$left" >"$state/warned"
+fi
+exit 1

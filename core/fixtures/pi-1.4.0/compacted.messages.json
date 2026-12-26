@@ -1,0 +1,70 @@
+[
+ {
+  "role": "system",
+  "content": "CK",
+  "toolsAdded": [],
+  "timestamp": 8
+ },
+ {
+  "role": "compactionSummary",
+  "summary": "S",
+  "tokensBefore": 99,
+  "timestamp": 1793271600000
+ },
+ {
+  "role": "user",
+  "content": "three",
+  "timestamp": 4
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "type": "text",
+    "text": "FOUR"
+   }
+  ],
+  "timestamp": 5,
+  "stopReason": "stop"
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "type": "text",
+    "text": "six"
+   }
+  ],
+  "timestamp": 9,
+  "stopReason": "stop"
+ },
+ {
+  "role": "system",
+  "content": "",
+  "sections": {
+   "late": "L"
+  },
+  "timestamp": 10
+ },
+ {
+  "role": "custom",
+  "customType": "ext",
+  "content": "edited",
+  "display": false,
+  "details": {
+   "k": 1
+  },
+  "timestamp": 1793275200000
+ },
+ {
+  "role": "branchSummary",
+  "summary": "B",
+  "fromId": "e4",
+  "timestamp": 1793278800000
+ },
+ {
+  "role": "user",
+  "content": "seven",
+  "timestamp": 12
+ }
+]

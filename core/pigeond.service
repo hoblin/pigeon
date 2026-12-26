@@ -1,0 +1,11 @@
+[Unit]
+Description=Pigeon daemon: Pi sessions for the phone over Tailscale
+
+[Service]
+EnvironmentFile=-%E/pigeon/pigeon.env
+ExecStart=%h/.cargo/bin/pigeond
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

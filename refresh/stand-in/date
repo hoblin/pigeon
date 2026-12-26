@@ -1,0 +1,6 @@
+#!/bin/sh
+if [ "$*" = "+%s" ]; then
+  echo "$STAND_IN_NOW"
+else
+  command -p date "$@"
+fi

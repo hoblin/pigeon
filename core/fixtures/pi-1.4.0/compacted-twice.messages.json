@@ -1,0 +1,40 @@
+[
+ {
+  "role": "compactionSummary",
+  "summary": "SECOND",
+  "tokensBefore": 20,
+  "timestamp": 1793275200000
+ },
+ {
+  "role": "user",
+  "content": "three",
+  "timestamp": 3
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "type": "text",
+    "text": "four"
+   }
+  ],
+  "timestamp": 4,
+  "stopReason": "stop"
+ },
+ {
+  "role": "user",
+  "content": "five",
+  "timestamp": 5
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "type": "text",
+    "text": "six"
+   }
+  ],
+  "timestamp": 6,
+  "stopReason": "stop"
+ }
+]

@@ -1,0 +1,19 @@
+#!/bin/sh
+case "$1 $3" in
+  "status --peers=false")
+    echo '{"Self":{"UserID":1,"HostName":"desktop","TailscaleIPs":["127.0.0.1","fd7a:115c:a1e0::1"]}}'
+    ;;
+  "whois 127.0.0.1")
+    echo '{"Node":{"User":1},"UserProfile":{"ID":1,"LoginName":"owner@example"}}'
+    ;;
+  "whois 127.0.0.3")
+    echo '{"Node":{"User":1,"Tags":["tag:server"]},"UserProfile":{"ID":1,"LoginName":"owner@example"}}'
+    ;;
+  "whois 127.0.0.2")
+    echo '{"Node":{"User":2},"UserProfile":{"ID":2,"LoginName":"stranger@example"}}'
+    ;;
+  *)
+    echo "peer not found" >&2
+    exit 1
+    ;;
+esac

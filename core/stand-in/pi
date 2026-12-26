@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import uuid
+
+
+output = sys.stdout
+
+
+def emit(record):
+    output.write(json.dumps(record) + "\n")
+    output.flush()
+
+
+def respond(command, data=None, error=None):
+    reply = {"type": "response", "command": command["type"], "success": error is None}
+    if "id" in command:
+        reply["id"] = command["id"]
+    if error is not None:
+        reply["error"] = error
+    elif data is not None:
+        reply["data"] = data
+    emit(reply)
+
+
+def described(command):
+    return command["message"] + "".join(f" [{image['mimeType']}]" for image in command.get("images", []))
+
+
+ASKS = {
+    "ask": {"method": "select", "title": "Pick one", "options": ["a", "b"]},
+    "ask confirm": {"method": "confirm", "title": "Sure?", "message": "There is no undo."},
+    "ask input": {"method": "input", "title": "Name it", "placeholder": "a name"},
+    "ask editor": {"method": "editor", "title": "Edit it", "prefill": "line 1\nline 2"},
+}
+
+MODELS = [
+    {"provider": "stand-in", "id": "stand-in", "input": ["text", "image"]},
+    {"provider": "stand-in", "id": "stand-in-text", "input": ["text"]},
+]
+
+BRIDGED = {"prompt", "steer", "follow_up", "abort", "get_state", "get_messages", "extension_ui_response"}
+
+COMMANDS = [
+    {"name": "skill:review", "description": "Review the diff", "source": "skill"},
+    {"name": "fix-tests", "description": "Fix failing tests", "source": "prompt"},
+    {"name": "gate", "source": "extension"},
+]
+
+
+def hold(cwd):
+    while os.path.isdir(cwd) and not os.path.exists(os.path.join(cwd, "released")):
+        time.sleep(0.01)
+
+
+def text_message(role, text):
+    return {"role": role, "content": [{"type": "text", "text": text}], "timestamp": int(time.time() * 1000)}
+
+
+class Session:
+    def __init__(self, args):
+        self.cwd = os.getcwd()
+        self.messages = []
+        self.streaming = False
+        self.linger = False
+        self.outlive = False
+        self.model = MODELS[0]
+        self.thinking = "off"
+        self.dialog = None
+        self.tool = None
+        self.finish_when_read = False
+        self.queue = {"steering": [], "followUp": []}
+        self.leaf = None
+        if "--session" in args:
+            self.path = args[args.index("--session") + 1]
+            with open(self.path) as file:
+                header, *entries = [json.loads(line) for line in file if line.strip()]
+            self.id = header["id"]
+            self.messages = [entry["message"] for entry in entries if entry["type"] == "message"]
+            self.leaf = entries[-1]["id"] if entries else None
+        else:
+            self.id = args[args.index("--session-id") + 1]
+            root = os.environ["PI_CODING_AGENT_SESSION_DIR"]
+            self.path = os.path.join(root, f"2026-10-29T10-00-00-000Z_{self.id}.jsonl")
+
+    def record(self, message):
+        self.messages.append(message)
+        if not os.path.exists(self.path):
+            header = {"type": "session", "version": 3, "id": self.id, "timestamp": "2026-10-29T10:00:00.000Z", "cwd": self.cwd}
+            with open(self.path, "w") as file:
+                file.write(json.dumps(header) + "\n")
+        entry = {"type": "message", "id": uuid.uuid4().hex[:8], "parentId": self.leaf, "timestamp": "2026-10-29T10:00:00.000Z", "message": message}
+        self.leaf = entry["id"]
+        with open(self.path, "a") as file:
+            file.write(json.dumps(entry) + "\n")
+
+    def say(self, message):
+        emit({"type": "message_start", "message": message})
+        emit({"type": "message_end", "message": message})
+        self.record(message)
+
+    def start_reply(self, text):
+        emit({"type": "message_start", "message": {"role": "assistant", "content": [], "stopReason": "pending"}})
+        emit({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": text}})
+
+    def end_reply(self, message):
+        emit({"type": "message_end", "message": message})
+        self.record(message)
+        self.settle(aborted=message["stopReason"] == "aborted")
+
+    def reply(self, text):
+        self.start_reply(text)
+        self.end_reply({**text_message("assistant", text), "stopReason": "stop"})
+
+    def call_tool(self, text, call):
+        self.start_reply(text)
+        emit({"type": "message_update", "assistantMessageEvent": {"type": "toolcall_start", "contentIndex": 1, "id": call["id"], "toolName": call["name"]}})
+        emit({"type": "message_update", "assistantMessageEvent": {"type": "toolcall_end", "contentIndex": 1, "toolCall": call}})
+        message = {"role": "assistant", "content": [{"type": "text", "text": text}, call], "stopReason": "toolUse", "timestamp": int(time.time() * 1000)}
+        emit({"type": "message_end", "message": message})
+        self.record(message)
+        self.tool = {"toolCallId": call["id"], "toolName": call["name"], "args": call["arguments"]}
+        emit({"type": "tool_execution_start", **self.tool})
+
+    def run_tool(self):
+        self.call_tool("Running it", {"type": "toolCall", "id": "call-1", "name": "bash", "arguments": {"command": "sleep 60"}})
+        emit({"type": "tool_execution_update", **self.tool, "partialResult": {"content": [{"type": "text", "text": "half way"}]}})
+
+    def edit_file(self):
+        self.call_tool("Editing", {"type": "toolCall", "id": "call-1", "name": "edit", "arguments": {"path": "a.txt", "edits": [{"oldText": "b", "newText": "c"}]}})
+        result = {
+            "content": [{"type": "text", "text": "Successfully replaced 1 block(s) in a.txt."}],
+            "details": {"diff": " 1 a\n-2 b\n+2 c", "patch": "--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+c", "firstChangedLine": 2},
+        }
+        emit({"type": "tool_execution_end", **self.tool, "result": result, "isError": False})
+        self.say({"role": "toolResult", "toolCallId": self.tool["toolCallId"], "toolName": "edit", **result, "isError": False, "timestamp": int(time.time() * 1000)})
+        self.tool = None
+        self.reply("Edited")
+
+    def abort(self):
+        if self.tool:
+            emit({"type": "tool_execution_end", **self.tool, "result": {"content": [{"type": "text", "text": "Operation aborted"}]}, "isError": True})
+            self.tool = None
+        self.end_reply({"role": "assistant", "content": [], "stopReason": "aborted", "timestamp": int(time.time() * 1000)})
+
+    def settle(self, aborted):
+        self.streaming = False
+        emit({"type": "agent_end", "messages": [], "willRetry": False})
+        emit({"type": "agent_settled", "aborted": aborted})
+
+    def prompt(self, command):
+        typed = command["message"]
+        if typed.startswith("/") and any(c["source"] == "extension" and c["name"] == typed[1:].split(" ")[0] for c in COMMANDS):
+            respond(command, {"disposition": "handled"})
+            return
+        if self.streaming:
+            behavior = command.get("streamingBehavior")
+            if behavior:
+                self.enqueue(command, "steering" if behavior == "steer" else "followUp")
+            else:
+                respond(command, error="Agent is already processing")
+            return
+        text = command["message"]
+        if text == "crash":
+            sys.exit(1)
+        if text == "linger":
+            self.linger = True
+        if text == "outlive":
+            self.outlive = True
+        if text == "text only":
+            self.model = MODELS[1]
+        respond(command, {"disposition": "started"})
+        emit({"type": "agent_start"})
+        self.streaming = True
+        user = text_message("user", text)
+        self.say({**user, "content": user["content"] + command.get("images", [])})
+        if text == "which socket":
+            self.reply(f"echo: {os.environ.get('PIGEON_SOCKET')}")
+            return
+        if text == "wait":
+            self.start_reply("Waiting")
+            return
+        if text == "stream long":
+            self.start_reply("")
+            for _ in range(2000):
+                emit({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": "x" * 16384}})
+            self.settle(aborted=False)
+            return
+        if text == "run a tool":
+            self.run_tool()
+            return
+        if text == "edit a file":
+            self.edit_file()
+            return
+        if text == "finish when read":
+            self.start_reply("Half")
+            self.finish_when_read = True
+            return
+        if text == "hold":
+            hold(self.cwd)
+        if text == "ask here":
+            emit({"type": "extension_ui_request", "id": "here-1", **ASKS["ask"]})
+            emit({"type": "extension_ui_closed", "id": "here-1"})
+            self.reply("echo: answered in the terminal")
+            return
+        if text in ASKS:
+            self.dialog = str(uuid.uuid4())
+            emit({"type": "extension_ui_request", "id": self.dialog, **ASKS[text]})
+            return
+        self.reply(f"echo: {described(command)}")
+
+    def answer(self, response):
+        if response["id"] != self.dialog:
+            return
+        self.dialog = None
+        if response.get("cancelled"):
+            text = "cancelled"
+        elif "confirmed" in response:
+            text = f"confirmed {json.dumps(response['confirmed'])}"
+        else:
+            text = response["value"]
+        self.reply(f"echo: {text}")
+
+    def set_model(self, command):
+        model = next((m for m in MODELS if (m["provider"], m["id"]) == (command["provider"], command["modelId"])), None)
+        if model is None:
+            respond(command, error=f"Model not found: {command['provider']}/{command['modelId']}")
+            return
+        self.model = model
+        respond(command, model)
+
+    def bash(self, command):
+        result = subprocess.run(command["command"], shell=True, capture_output=True, text=True)
+        emit({"type": "bash_execution_update", "id": command["id"], "delta": result.stdout})
+        outcome = {"output": result.stdout, "exitCode": result.returncode, "cancelled": False, "truncated": False}
+        self.record({"role": "bashExecution", "command": command["command"], **outcome, "timestamp": int(time.time() * 1000)})
+        respond(command, outcome)
+
+    def stats(self, command):
+        respond(command, {
+            "sessionId": self.id,
+            "userMessages": sum(1 for m in self.messages if m["role"] == "user"),
+            "cost": 0.25,
+            "contextUsage": {"tokens": 60000, "contextWindow": 200000, "percent": 30},
+        })
+
+    def enqueue(self, command, kind):
+        self.queue[kind].append(described(command))
+        respond(command, {"disposition": "queued"})
+        emit({"type": "queue_update", **self.queue})
+
+
+def bridged(args):
+    global output
+    terminal = socket.socket(socket.AF_UNIX)
+    terminal.connect(args[args.index("--bridge") + 1])
+    output = terminal.makefile("w")
+    return terminal.makefile("r")
+
+
+def main():
+    args = sys.argv[1:]
+    session = Session(args)
+    bridge = "--bridge" in args
+    source = sys.stdin
+    if bridge:
+        source = bridged(args)
+        emit({"type": "session", "id": session.id, "cwd": session.cwd, "name": "In the terminal"})
+    else:
+        emit({"type": "extension_ui_request", "id": "notice-1", "method": "notify", "message": "stand-in pi is ready"})
+    lines = iter(source.readline, "")
+    for line in lines:
+        command = json.loads(line)
+        kind = command.get("type")
+        if bridge and kind not in BRIDGED:
+            respond(command, error=f"Unknown command: {kind}")
+        elif kind == "prompt":
+            session.prompt(command)
+        elif kind == "extension_ui_response":
+            session.answer(command)
+        elif kind == "abort":
+            if session.streaming:
+                session.abort()
+            respond(command)
+        elif kind == "get_state":
+            if session.finish_when_read:
+                session.finish_when_read = False
+                emit({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": " done"}})
+                session.end_reply({**text_message("assistant", "Half done"), "stopReason": "stop"})
+            respond(command, {"model": session.model, "thinkingLevel": session.thinking, "isStreaming": session.streaming, "isCompacting": False, "sessionId": session.id})
+        elif kind == "get_messages":
+            respond(command, {"messages": session.messages})
+        elif kind == "steer":
+            session.enqueue(command, "steering")
+        elif kind == "follow_up":
+            session.enqueue(command, "followUp")
+        elif kind == "get_available_models":
+            respond(command, {"models": MODELS})
+        elif kind == "set_model":
+            session.set_model(command)
+        elif kind == "get_available_thinking_levels":
+            respond(command, {"levels": ["off", "low", "high"]})
+        elif kind == "set_thinking_level":
+            session.thinking = command["level"]
+            respond(command)
+        elif kind == "compact":
+            instructions = command.get("customInstructions")
+            respond(command, {"summary": f"compacted: {instructions}" if instructions else "compacted"})
+        elif kind == "get_commands":
+            respond(command, {"commands": COMMANDS})
+        elif kind == "bash":
+            session.bash(command)
+        elif kind == "abort_bash":
+            respond(command)
+        elif kind == "get_session_stats":
+            session.stats(command)
+        else:
+            respond(command, error=f"Unknown command: {kind}")
+    if session.linger:
+        hold(session.cwd)
+    if session.outlive and os.fork() == 0:
+        hold(session.cwd)
+
+
+main()

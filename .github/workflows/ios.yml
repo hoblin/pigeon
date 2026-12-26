@@ -1,0 +1,30 @@
+name: iOS
+
+on:
+  pull_request:
+    paths:
+      - ios/**
+      - .github/workflows/ios.yml
+
+concurrency:
+  group: ios-${{ github.event.number }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the app, run the Kit tests and shoot the screens on the Simulator
+        working-directory: ios
+        run: |
+          device=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcodebuild -scheme Pigeon -destination "platform=iOS Simulator,id=$device" build test
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-screens
+          path: ios/build/screens
+          if-no-files-found: error
+          retention-days: 1
