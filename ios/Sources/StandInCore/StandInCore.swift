@@ -60,13 +60,9 @@ public final class StandInCore: CoreTransport {
                 onMessage?(Data(#"{"event":"dialog_closed","session_id":\#(session),"dialog_id":\#(Self.quoted(dialog))}"#.utf8))
             }
             if let data { onMessage?(data) }
-            emit(script.events, in: request.sessionId ?? "")
-        }
-    }
-
-    public func emit(_ events: [String], in session: String) {
-        for event in events {
-            onMessage?(Data(#"{"event":"pi","session_id":\#(Self.quoted(session)),"pi":\#(event)}"#.utf8))
+            for event in script.events {
+                onMessage?(Data(#"{"event":"pi","session_id":\#(session),"pi":\#(event)}"#.utf8))
+            }
         }
     }
 

@@ -166,11 +166,11 @@ struct Transcript: View {
             }
             if !conversation.steering.isEmpty || !conversation.followUp.isEmpty {
                 VStack(spacing: 14) {
-                    ForEach(conversation.steering.indices, id: \.self) {
-                        Queued(text: conversation.steering[$0], label: "Steering", icon: "arrow.uturn.right", display: display)
+                    ForEach(Array(conversation.steering.enumerated()), id: \.offset) {
+                        Queued(text: $0.element, label: "Steering", icon: "arrow.uturn.right", display: display)
                     }
-                    ForEach(conversation.followUp.indices, id: \.self) {
-                        Queued(text: conversation.followUp[$0], label: "When Pi finishes", icon: "clock", display: display)
+                    ForEach(Array(conversation.followUp.enumerated()), id: \.offset) {
+                        Queued(text: $0.element, label: "When Pi finishes", icon: "clock", display: display)
                     }
                 }
             }
