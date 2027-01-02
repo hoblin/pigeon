@@ -166,10 +166,10 @@ struct Transcript: View {
             }
             if !conversation.steering.isEmpty || !conversation.followUp.isEmpty {
                 VStack(spacing: 14) {
-                    ForEach(Array(conversation.steering.enumerated()), id: \.offset) {
+                    ForEach(conversation.steering.enumerated(), id: \.offset) {
                         Queued(text: $0.element, label: "Steering", icon: "arrow.uturn.right", display: display)
                     }
-                    ForEach(Array(conversation.followUp.enumerated()), id: \.offset) {
+                    ForEach(conversation.followUp.enumerated(), id: \.offset) {
                         Queued(text: $0.element, label: "When Pi finishes", icon: "clock", display: display)
                     }
                 }
