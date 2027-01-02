@@ -56,6 +56,10 @@ struct Args {
     stt_url: Option<String>,
     #[arg(long, env = "PIGEON_STT_MODEL", default_value = "whisper-1")]
     stt_model: String,
+    #[arg(long, env = "PIGEON_STT_API_KEY_FILE")]
+    stt_api_key_file: Option<PathBuf>,
+    #[arg(long, env = "PIGEON_STT_FIELDS")]
+    stt_fields: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -89,7 +93,12 @@ async fn main() -> Result<()> {
         args.session_dir,
         socket.clone(),
         args.trash,
-        Stt::new(args.stt_url, args.stt_model)?,
+        Stt::new(
+            args.stt_url,
+            args.stt_model,
+            args.stt_api_key_file,
+            args.stt_fields,
+        )?,
     )?;
     let (tailnet, address) = Tailnet::local(args.tailscale).await?;
     let listener = TcpListener::bind((address, args.port))

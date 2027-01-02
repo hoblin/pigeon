@@ -139,6 +139,7 @@ The first voice recording downloads a speech model of about 490 MB, so it takes 
 | --- | --- |
 | `PIGEON_PORT` | The port `pigeond` listens on, 8780 by default. Set it in your shell too, for `/pigeon` and `pigeond pair`. |
 | `PIGEON_STT_URL`, `PIGEON_STT_MODEL` | An OpenAI-compatible transcription URL and model, used instead of the local speech model. |
+| `PIGEON_STT_API_KEY_FILE`, `PIGEON_STT_FIELDS` | A file holding that server's API key, and its own request fields as a query string, such as `chunking_strategy=auto`. |
 | `PIGEON_NAMING_MODEL` | The model, as `provider/id`, that names sessions. By default each session's own model does. Set it in your shell too, for terminal sessions. |
 | `PIGEON_REFRESH_BRANCH` | The branch the refresh timer pulls before it reinstalls the app. Unset, it pulls nothing. |
 
