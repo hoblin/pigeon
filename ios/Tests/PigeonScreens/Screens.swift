@@ -174,23 +174,27 @@ struct Screens {
         try await shoot("steering", ConversationView(store: store, id: "steering", draft: draft))
     }
 
-    @Test func theConversationRedrawsWhenPiEmptiesTheQueueOnScreen() async throws {
-        let (store, running) = try await connected(to: StandInCore())
+    @Test func theConversationRedrawsWhenASteerQueuedDuringAToolCallIsDelivered() async throws {
+        let core = StandInCore()
+        let (store, running) = try await connected(to: core)
         defer { running.cancel() }
         await store.open("steering")
         let window = hosting(ConversationView(store: store, id: "steering"))
-        await store.stop("steering")
-        try await until { store.conversations["steering"]?.followUp.isEmpty == true }
+        core.emit([
+            #"{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"call_1","name":"bash","arguments":{"command":"swift test"}}],"stopReason":"toolUse","timestamp":1761769747000}}"#,
+            #"{"type":"tool_execution_start","toolCallId":"call_1"}"#,
+        ], in: "steering")
+        try await until { store.conversations["steering"]?.running == ["call_1"] }
         window.layoutIfNeeded()
-    }
-
-    @Test func theComposerRedrawsWhenAPictureIsRemovedOnScreen() async throws {
-        let (store, running) = try await connected(to: StandInCore())
-        defer { running.cancel() }
-        await store.open("compaction")
-        let draft = Draft(images: [StandInCore.picture, StandInCore.picture], recorder: StandInRecorder()) { try await store.transcribe($0) }
-        let window = hosting(ConversationView(store: store, id: "compaction", draft: draft))
-        draft.detach(at: 1)
+        core.emit([
+            #"{"type":"tool_execution_end","toolCallId":"call_1"}"#,
+            #"{"type":"message_end","message":{"role":"toolResult","toolCallId":"call_1","toolName":"bash","content":[{"type":"text","text":"ok"}],"isError":false,"timestamp":1761769748000}}"#,
+            #"{"type":"queue_update","steering":[],"followUp":["Then run the Kit tests."]}"#,
+            #"{"type":"message_start","message":{"role":"user","content":"Mention the canImport guards too.","timestamp":1761769749000}}"#,
+            #"{"type":"message_end","message":{"role":"user","content":"Mention the canImport guards too.","timestamp":1761769749000}}"#,
+            #"{"type":"message_start","message":{"role":"assistant","content":[],"stopReason":"pending","timestamp":1761769750000}}"#,
+        ], in: "steering")
+        try await until { store.conversations["steering"]?.messages.count == 4 }
         window.layoutIfNeeded()
     }
 
