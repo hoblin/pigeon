@@ -174,6 +174,26 @@ struct Screens {
         try await shoot("steering", ConversationView(store: store, id: "steering", draft: draft))
     }
 
+    @Test func theConversationRedrawsWhenPiEmptiesTheQueueOnScreen() async throws {
+        let (store, running) = try await connected(to: StandInCore())
+        defer { running.cancel() }
+        await store.open("steering")
+        let window = hosting(ConversationView(store: store, id: "steering"))
+        await store.stop("steering")
+        try await until { store.conversations["steering"]?.followUp.isEmpty == true }
+        window.layoutIfNeeded()
+    }
+
+    @Test func theComposerRedrawsWhenAPictureIsRemovedOnScreen() async throws {
+        let (store, running) = try await connected(to: StandInCore())
+        defer { running.cancel() }
+        await store.open("compaction")
+        let draft = Draft(images: [StandInCore.picture, StandInCore.picture], recorder: StandInRecorder()) { try await store.transcribe($0) }
+        let window = hosting(ConversationView(store: store, id: "compaction", draft: draft))
+        draft.detach(at: 1)
+        window.layoutIfNeeded()
+    }
+
     @Test func draftWithAttachments() async throws {
         let (store, running) = try await connected(to: StandInCore())
         defer { running.cancel() }
@@ -273,6 +293,14 @@ struct Screens {
             try #require(ContinuousClock.now < deadline, "the condition never held")
             try await Task.sleep(for: .milliseconds(20))
         }
+    }
+
+    private func hosting(_ screen: some View) -> UIWindow {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = UIHostingController(rootView: NavigationStack { screen })
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        return window
     }
 
     private func shoot(_ name: String, _ screen: some View) async throws {
