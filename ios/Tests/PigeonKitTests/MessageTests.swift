@@ -91,6 +91,49 @@ struct MessageTests {
         #expect(find.detail == "hidden: true, limit: 20, pattern: *.swift")
     }
 
+    @Test func theFullArgumentsLeadWithTheCommandOrPathThenEachOtherArgumentOnItsOwnLine() throws {
+        let bash = try call(#"{"command":"cd ~/Pictures/trip && echo ok","timeout":60}"#)
+        let read = try call(#"{"path":"README.md","limit":20,"offset":5}"#)
+        let find = try call(#"{"pattern":"*.swift","hidden":true}"#)
+        #expect(bash.fullArguments(given: nil) == "cd ~/Pictures/trip && echo ok\ntimeout: 60")
+        #expect(read.fullArguments(given: nil) == "README.md\nlimit: 20\noffset: 5")
+        #expect(find.fullArguments(given: nil) == "hidden: true\npattern: *.swift")
+    }
+
+    @Test func theFullArgumentsLeaveOutOnlyWhatTheDiffDrawsAndShowItAllWhenTheCallFailed() throws {
+        let write = try call(name: "write", #"{"path":"a.txt","content":"a"}"#)
+        let edit = try call(name: "edit", #"{"path":"a.rb","edits":[{"oldText":"a","newText":"b"}],"dryRun":true}"#)
+        let older = try call(name: "edit", #"{"path":"a.rb","oldText":"a","newText":"b"}"#)
+        let edited = try decode(#"{"role":"toolResult","toolCallId":"1","content":[],"details":{"diff":"+1 b"}}"#)
+        let failed = try decode(#"{"role":"toolResult","toolCallId":"1","content":[{"type":"text","text":"EACCES"}],"isError":true}"#)
+        #expect(write.fullArguments(given: nil) == "a.txt")
+        #expect(write.fullArguments(given: failed) == "a.txt\ncontent: a")
+        #expect(edit.fullArguments(given: edited) == "a.rb\ndryRun: true")
+        #expect(older.fullArguments(given: edited) == "a.rb")
+        #expect(edit.fullArguments(given: failed) == "a.rb\ndryRun: true\nedits: [{newText: b, oldText: a}]")
+    }
+
+    @Test func longArgumentsKeepTheirFirstLinesAndCountTheRest() throws {
+        let content = (1...250).map { "l\($0)" }.joined(separator: "\\n")
+        let failed = try decode(#"{"role":"toolResult","toolCallId":"1","content":[{"type":"text","text":"EACCES"}],"isError":true}"#)
+        let arguments = try call(name: "write", #"{"path":"a.txt","content":"\#(content)"}"#).fullArguments(given: failed)
+            .split(separator: "\n")
+        #expect(arguments.count == 201)
+        #expect(arguments[199] == "l199")
+        #expect(arguments.last == "… 51 more lines")
+    }
+
+    @Test func aToolCallOpensToShowItsArgumentsOrWhatItGaveBack() throws {
+        let pending = try call(#"{"command":"ls"}"#)
+        let bare = try call("{}")
+        let output = try decode(#"{"role":"toolResult","toolCallId":"1","content":[{"type":"text","text":"ok"}]}"#)
+        let silent = try decode(#"{"role":"toolResult","toolCallId":"1","content":[]}"#)
+        #expect(pending.expands(given: nil))
+        #expect(bare.expands(given: output))
+        #expect(!bare.expands(given: silent))
+        #expect(!bare.expands(given: nil))
+    }
+
     @Test func keepsTheArgumentNamesAToolGaveThem() throws {
         let edit = try call(#"{"file_path":"README.md","old_string":"a"}"#)
         #expect(edit.arguments.keys.sorted() == ["file_path", "old_string"])
@@ -147,6 +190,7 @@ struct MessageTests {
         let wrote = try decode(#"{"role":"toolResult","toolCallId":"1","content":[{"type":"text","text":"Successfully wrote to a.txt"}]}"#)
         let failed = try decode(#"{"role":"toolResult","toolCallId":"1","content":[{"type":"text","text":"EACCES"}],"isError":true}"#)
         let edited = try decode(#"{"role":"toolResult","toolCallId":"1","content":[],"details":{"diff":"+1 b"}}"#)
+        #expect(write.diff(given: nil)?.lines.map(\.text) == ["+1 a"])
         #expect(write.diff(given: wrote)?.lines.map(\.text) == ["+1 a"])
         #expect(write.diff(given: failed) == nil)
         #expect(edit.diff(given: edited)?.lines.map(\.text) == ["+1 b"])

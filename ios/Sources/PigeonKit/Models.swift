@@ -267,13 +267,37 @@ public struct ToolCall: Decodable, Equatable, Sendable {
         }
     }
 
-    public func diff(given result: Message) -> Diff? {
-        result.isError ? nil : result.diff ?? written
+    public func diff(given result: Message?) -> Diff? {
+        guard let result else { return written }
+        return result.isError ? nil : result.diff ?? written
+    }
+
+    public func expands(given result: Message?) -> Bool {
+        !arguments.isEmpty || result?.text.isEmpty == false
+    }
+
+    private var lead: (key: String, value: JSON)? {
+        ["command", "path"].lazy.compactMap { key in arguments[key].map { (key, $0) } }.first
     }
 
     public var detail: String {
-        if let argument = arguments["command"] ?? arguments["path"] { return argument.text }
+        if let lead { return lead.value.text }
         return arguments.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.text)" }.joined(separator: ", ")
+    }
+
+    /// Pi's `write` content and `edit` replacements: its current `edits`, and the top-level pair older sessions carry.
+    private static let drawnByDiff: Set = ["content", "edits", "oldText", "newText"]
+
+    public func fullArguments(given result: Message?) -> String {
+        let drawn = diff(given: result) == nil ? [] : Self.drawnByDiff
+        let others = arguments
+            .filter { $0.key != lead?.key && !drawn.contains($0.key) }
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key): \($0.value.text)" }
+        let text = ([lead?.value.text].compactMap { $0 } + others).joined(separator: "\n")
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count > Diff.shown else { return text }
+        return lines.prefix(Diff.shown).joined(separator: "\n") + "\n… \(lines.count - Diff.shown) more lines"
     }
 
     public var letter: Letter? {

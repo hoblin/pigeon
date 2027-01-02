@@ -429,16 +429,29 @@ struct ToolCallView: View {
     let call: ToolCall
     let result: Message?
     let running: Bool
-    @State private var expanded = false
+    @State private var expanded: Bool
+
+    init(call: ToolCall, result: Message?, running: Bool, expanded: Bool = false) {
+        self.call = call
+        self.result = result
+        self.running = running
+        _expanded = State(initialValue: expanded)
+    }
 
     var body: some View {
+        let diff = call.diff(given: result)
         VStack(alignment: .leading, spacing: 6) {
-            if let result, !result.text.isEmpty || call.diff(given: result) != nil {
+            if call.expands(given: result) {
                 DisclosureGroup(isExpanded: $expanded) {
-                    Group {
-                        if let diff = call.diff(given: result) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        let arguments = call.fullArguments(given: result)
+                        if !arguments.isEmpty {
+                            Text(arguments)
+                                .textSelection(.enabled)
+                        }
+                        if let diff {
                             DiffView(diff: diff)
-                        } else {
+                        } else if let result, !result.text.isEmpty {
                             Text(result.text)
                                 .lineLimit(12)
                                 .foregroundStyle(result.isError ? .red : .secondary)
