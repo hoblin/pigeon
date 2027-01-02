@@ -64,10 +64,10 @@ The extension makes Pi's automatic compaction rolling, in every mode, so a sessi
 The extension keeps a session's images under the model's request-size limit, in every mode, so images alone don't push a session into compaction. Every request carries every image in context, and a provider that refuses a request for its size answers `413`, which Pi reads as a full context. The limit is the model's `inputLimits.maxRequestBytes` as Pi resolves it, for that provider and model: Pi's own model list sets it for some providers, and Pi's `models.json` sets or overrides it:
 
 ```json
-{ "id": "deepseek-v4.1-flash:cloud", "inputLimits": { "maxRequestBytes": 32000000 } }
+{ "id": "deepseek-v4.1-flash:cloud", "input": ["text", "image"], "inputLimits": { "maxRequestBytes": 32000000 } }
 ```
 
-The extension measures each request's messages as Pi hands them to the provider, the system prompt and the tools included, in JSON. The provider's request wraps it in an envelope of its own, so the limit is set a little under the provider's cap: the example leaves about 1.5 MB below 32 MiB.
+The extension measures each request's messages in Pi's own format, the system prompt and the tools included, as JSON. The provider's request wraps them in an envelope of its own, so a limit written in `models.json` is set a little under the provider's cap: the example leaves about 1.5 MB below 32 MiB. The values Pi sets itself sit at the cap.
 
 A model without the limit, or one that takes no images, is left alone. For a model with it, every tool result that carries an image gets a line after the image asking the model to describe what it found before it reads the next one, since older images leave the context and the description is what stays. Before every request, the first one of a run included, such as a photo sent to an idle session, a request larger than the limit loses the oldest images in context, from the top, until the cut adds up to half the limit in bytes, or more when that is what the request needs to fit. Their text stays, and each image becomes `[Image out of context: <path>]`, with the path the model read it from, or `[Image out of context]` for any other image, such as a photo from the person. Pi writes entries only at the end of a turn, so the cut a request went out with is written into the session then, as Pi's `context_edit` entries, and the requests after it, `history` and a session reopened later all see the same context.
 

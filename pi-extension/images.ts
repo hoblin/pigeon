@@ -8,17 +8,18 @@ const DESCRIBE =
 export function keepImagesUnderLimit(pi: ExtensionAPI) {
   let unsaved: Json[] = [];
   pi.on("tool_result", (event: Json, ctx) => {
-    if (!budget(ctx) || !event.content.some(isImage)) return;
+    if (!requestLimit(ctx) || !event.content.some(isImage)) return;
     return { content: [...event.content, { type: "text", text: DESCRIBE }], structuredContent: event.structuredContent };
   });
   pi.on("context_with_system", (event: Json, ctx) => {
-    const limit = budget(ctx);
+    const limit = requestLimit(ctx);
     if (!limit) return;
     const size = Buffer.byteLength(JSON.stringify(event.messages));
     if (size <= limit) return;
-    const { edits, placeholders } = cutOldest(ctx.sessionManager.buildSessionProjection().entries, Math.max(limit / 2, size - limit));
-    unsaved.push(...edits);
-    return { messages: event.messages.map((message: Json) => withPlaceholders(message, placeholders)) };
+    const edits = cutOldest(ctx.sessionManager.buildSessionProjection().entries, Math.max(limit / 2, size - limit));
+    unsaved = edits.map(({ edit }) => edit);
+    const cut = new Map(edits.map(({ key, edit }) => [key, edit.replacement.content]));
+    return { messages: event.messages.map((message: Json) => (cut.has(keyOf(message)) ? { ...message, content: cut.get(keyOf(message)) } : message)) };
   });
   pi.on("turn_end", (event: Json) => {
     if (!unsaved.length) return;
@@ -28,36 +29,29 @@ export function keepImagesUnderLimit(pi: ExtensionAPI) {
   });
 }
 
-function budget({ model }: ExtensionContext): number | undefined {
+function requestLimit({ model }: ExtensionContext): number | undefined {
   return model?.input.includes("image") ? model.inputLimits?.maxRequestBytes : undefined;
 }
 
-function cutOldest(entries: Json[], share: number) {
-  const paths = readPaths(entries);
-  const edits: Json[] = [];
-  const placeholders = new Map<string, Json>();
+function cutOldest(entries: Json[], bytesToCut: number) {
+  const paths = pathsByCall(entries);
+  const edits: { key: string; edit: Json }[] = [];
   let removed = 0;
-  for (const { sourceEntry, messages } of entries) {
-    if (removed >= share) break;
-    const content = messages[0]?.content;
-    if (!Array.isArray(content) || !content.some(isImage)) continue;
-    const path = paths.get(messages[0].toolCallId);
+  for (const { sourceEntry, messages: [message] } of entries) {
+    if (removed >= bytesToCut) break;
+    if (!Array.isArray(message?.content) || !message.content.some(isImage)) continue;
+    const path = paths.get(message.toolCallId);
     const placeholder = { type: "text", text: path ? `[Image out of context: ${path}]` : "[Image out of context]" };
-    for (const image of content.filter(isImage)) {
-      placeholders.set(image.data, placeholder);
-      removed += image.data.length;
-    }
-    edits.push({ type: "context_edit", targetId: sourceEntry.id, replacement: { content: withPlaceholders({ content }, placeholders).content } });
+    const content = message.content.map((block: Json) => (isImage(block) ? placeholder : block));
+    edits.push({ key: keyOf(message), edit: { type: "context_edit", targetId: sourceEntry.id, replacement: { content } } });
+    removed += message.content.filter(isImage).reduce((total: number, image: Json) => total + image.data.length, 0);
   }
-  return { edits, placeholders };
+  return edits;
 }
 
-function withPlaceholders(message: Json, placeholders: Map<string, Json>): Json {
-  if (!Array.isArray(message.content) || !message.content.some((block: Json) => placeholders.has(block.data))) return message;
-  return { ...message, content: message.content.map((block: Json) => (isImage(block) && placeholders.get(block.data)) || block) };
-}
+const keyOf = (message: Json) => `${message.role} ${message.timestamp} ${message.toolCallId ?? ""}`;
 
-function readPaths(entries: Json[]): Map<string, string> {
+function pathsByCall(entries: Json[]): Map<string, string> {
   const calls = entries.flatMap(({ messages }) => messages.filter((message: Json) => message.role === "assistant"));
   return new Map(
     calls

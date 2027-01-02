@@ -8,7 +8,8 @@ type Json = { [key: string]: any };
 const LINE =
   "Describe what you found in this image before you read the next one. Older images leave the context; your description is what stays.";
 const picture = (data: string) => ({ type: "image", data, mimeType: "image/jpeg" });
-const entry = (id: string, message: Json) => ({ sourceEntry: { id, type: "message" }, messages: [message] });
+let clock = 0;
+const entry = (id: string, message: Json) => ({ sourceEntry: { id, type: "message" }, messages: [{ ...message, timestamp: ++clock }] });
 const asked = (id: string, ...images: Json[]) =>
   entry(id, { role: "user", content: [{ type: "text", text: "Look" }, ...images] });
 const reading = (id: string, path: string) =>
@@ -68,6 +69,16 @@ test("a request over the limit goes out without its oldest images, from the top,
   assert.deepEqual(sent[6].content, [picture("d".repeat(1_000))]);
 });
 
+test("an image read again later stays in the request where the session keeps it", () => {
+  const same = picture("s".repeat(1_000));
+  const images = extension(limited(3_000), [reading("r1", "a.png"), read("r1", [same]), reading("r2", "b.png"), read("r2", [picture("t".repeat(1_000))]), reading("r3", "a.png"), read("r3", [same])]);
+
+  const sent = images.request().messages;
+
+  assert.deepEqual(sent[1].content, [out("a.png")]);
+  assert.deepEqual(sent[5].content, [same]);
+});
+
 test("the cut a request went out with is stored in the session at the end of its turn, after what others proposed", () => {
   const images = extension(limited(4_000), session());
   const earlier = { type: "custom", customType: "other", data: {} };
@@ -88,10 +99,19 @@ test("the cut a request went out with is stored in the session at the end of its
   assert.equal(images.turnEnd(), undefined);
 });
 
+test("a cut not yet stored is stored once, however many requests went out with it", () => {
+  const images = extension(limited(4_000), session());
+
+  images.request();
+  images.request();
+
+  assert.deepEqual(targets(images.turnEnd()), ["q1", "r1"]);
+});
+
 test("a photo sent to an idle session is counted before its first request", () => {
   const history = [asked("q1", picture("a".repeat(3_000))), asked("q2", picture("b".repeat(1_000)))];
   const images = extension(limited(5_000), history);
-  const photo = { role: "user", content: [{ type: "text", text: "And this?" }, picture("e".repeat(1_500))] };
+  const photo = { role: "user", content: [{ type: "text", text: "And this?" }, picture("e".repeat(1_500))], timestamp: ++clock };
 
   assert.equal(images.request(), undefined);
   images.request([...messagesOf(history), photo]);
