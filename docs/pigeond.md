@@ -18,6 +18,8 @@ What `pigeond` and the Pi extension do, in detail. The [README](../README.md) co
 | `--socket` | `PIGEON_SOCKET` | `$XDG_RUNTIME_DIR/pigeon.sock` |
 | `--stt-url` | `PIGEON_STT_URL` | none: local Whisper |
 | `--stt-model` | `PIGEON_STT_MODEL` | `whisper-1` |
+| `--stt-api-key-file` | `PIGEON_STT_API_KEY_FILE` | none: no key |
+| `--stt-fields` | `PIGEON_STT_FIELDS` | none |
 
 `--session-dir` is Pi's own session directory. When it is set, `pigeond` passes it on to every Pi child. The sessions archived from the phone are listed by id in `pigeond-archive.json` in that directory, beside Pi's files, and every session's agent name is kept in `pigeond-names.json` there.
 
@@ -25,7 +27,7 @@ What `pigeond` and the Pi extension do, in detail. The [README](../README.md) co
 
 `--socket` is where the extension in an interactive `pi` connects. The extension reads the same `PIGEON_SOCKET` and the same default, so the two agree unless one of them is told otherwise. `pigeond` passes its socket on to every Pi child as `PIGEON_SOCKET`, so their recall and session tools reach it. Only the user `pigeond` runs as may open it. Without `XDG_RUNTIME_DIR`, `pigeond` needs `--socket` to start, and the extension stays out unless `PIGEON_SOCKET` is set. A second `pigeond` started for development takes over the default socket, so give it its own `--socket`.
 
-`--stt-url` is an OpenAI-compatible `/v1/audio/transcriptions` URL, such as a self-hosted Whisper server's. `--stt-model` is the `model` sent with each recording to that URL. Without `--stt-url`, `pigeond` transcribes with whisper.cpp on the CPU, using the multilingual `ggml-small` model. The model is downloaded on first use to `~/.local/share/pigeond/ggml-small.bin`, about 490 MB, and stays loaded after that.
+`--stt-url` is an OpenAI-compatible `/v1/audio/transcriptions` URL, such as a self-hosted Whisper server's. `--stt-model` is the `model` sent with each recording to that URL. `--stt-api-key-file` names a file holding the server's API key, which `pigeond` reads once at start and sends as a bearer token, so the configuration itself holds no secret. `--stt-fields` adds form fields of the server's own to each request beside `model` and the audio, written as a URL query string, such as `chunking_strategy=auto&language=en`: `+` in a value stands for a space, and a literal `&`, `=`, `+` or `%` is percent-encoded. `pigeond` passes them through as they are. `pigeond` refuses to start with either of them but no `--stt-url`. Without `--stt-url`, `pigeond` transcribes with whisper.cpp on the CPU, using the multilingual `ggml-small` model. The model is downloaded on first use to `~/.local/share/pigeond/ggml-small.bin`, about 490 MB, and stays loaded after that.
 
 ## Pairing the phone
 

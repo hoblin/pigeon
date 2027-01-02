@@ -39,13 +39,36 @@ pub struct Whisper {
 pub struct Remote {
     url: String,
     model: String,
+    key: Option<String>,
+    fields: Vec<(String, String)>,
     client: reqwest::Client,
 }
 
 impl Stt {
-    pub fn new(url: Option<String>, model: String) -> Result<Self> {
+    pub fn new(
+        url: Option<String>,
+        model: String,
+        key_file: Option<PathBuf>,
+        query: Option<String>,
+    ) -> Result<Self> {
         Ok(match url {
-            Some(url) => Self::remote(url, model),
+            Some(url) => {
+                let key = key_file
+                    .map(|path| {
+                        std::fs::read_to_string(&path)
+                            .map(|key| key.trim().to_string())
+                            .with_context(|| format!("reading the key in {}", path.display()))
+                    })
+                    .transpose()?;
+                let fields = query
+                    .map(|query| {
+                        url::form_urlencoded::parse(query.as_bytes())
+                            .into_owned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Self::remote(url, model, key, fields)
+            }
             None => Self::local(
                 dirs::data_dir()
                     .context("no data directory")?
@@ -66,10 +89,17 @@ impl Stt {
         }))
     }
 
-    pub fn remote(url: String, model: String) -> Self {
+    pub fn remote(
+        url: String,
+        model: String,
+        key: Option<String>,
+        fields: Vec<(String, String)>,
+    ) -> Self {
         Self::Remote(Remote {
             url,
             model,
+            key,
+            fields,
             client: reqwest::Client::new(),
         })
     }
@@ -141,17 +171,24 @@ impl Whisper {
 
 impl Remote {
     async fn transcribe(&self, wav: Vec<u8>) -> Result<String> {
-        let form = Form::new().text("model", self.model.clone()).part(
+        let mut form = Form::new().text("model", self.model.clone()).part(
             "file",
             Part::bytes(wav)
                 .file_name("audio.wav")
                 .mime_str("audio/wav")?,
         );
-        let response = self
+        for (name, value) in &self.fields {
+            form = form.text(name.clone(), value.clone());
+        }
+        let mut request = self
             .client
             .post(&self.url)
             .timeout(TRANSCRIPTION_DEADLINE)
-            .multipart(form)
+            .multipart(form);
+        if let Some(key) = &self.key {
+            request = request.bearer_auth(key);
+        }
+        let response = request
             .send()
             .await
             .with_context(|| format!("transcribing at {}", self.url))?;
@@ -186,7 +223,7 @@ fn samples(wav: &[u8]) -> Result<Vec<f32>> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
     use super::*;
@@ -199,7 +236,12 @@ pub(crate) mod tests {
     }
 
     pub fn unreachable() -> Stt {
-        Stt::remote("http://127.0.0.1:9/".into(), "whisper-1".into())
+        Stt::remote(
+            "http://127.0.0.1:9/".into(),
+            "whisper-1".into(),
+            None,
+            vec![],
+        )
     }
 
     pub fn speech() -> Vec<u8> {
@@ -244,11 +286,59 @@ pub(crate) mod tests {
         let stt = Stt::remote(
             format!("{}/v1/audio/transcriptions", server.uri()),
             "small".into(),
+            None,
+            vec![],
         );
 
         let text = stt.transcribe(speech()).await.unwrap();
 
         assert_eq!(text, "hello there");
+    }
+
+    #[tokio::test]
+    async fn a_remote_backend_sends_the_key_from_its_file_and_the_configured_fields() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(header("authorization", "Bearer sk-test"))
+            .and(|request: &Request| {
+                carries(request, "name=\"chunking_strategy\"\r\n\r\nauto\r\n")
+                    && carries(request, "name=\"prompt\"\r\n\r\nPigeon, Pi\r\n")
+            })
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"text": "heard"})),
+            )
+            .mount(&server)
+            .await;
+        let config = tempfile::tempdir().unwrap();
+        let key = config.path().join("stt-key");
+        std::fs::write(&key, "sk-test\n").unwrap();
+        let stt = Stt::new(
+            Some(format!("{}/v1/audio/transcriptions", server.uri())),
+            "whisper-1".into(),
+            Some(key),
+            Some("chunking_strategy=auto&prompt=Pigeon%2C+Pi".into()),
+        )
+        .unwrap();
+
+        let text = stt.transcribe(speech()).await.unwrap();
+
+        assert_eq!(text, "heard");
+    }
+
+    #[test]
+    fn a_key_file_that_cannot_be_read_stops_pigeond_naming_the_file() {
+        let key = PathBuf::from("/nonexistent/stt-key");
+
+        let error = Stt::new(
+            Some("http://127.0.0.1:9/".into()),
+            "whisper-1".into(),
+            Some(key),
+            None,
+        )
+        .err()
+        .unwrap();
+
+        assert_eq!(error.to_string(), "reading the key in /nonexistent/stt-key");
     }
 
     #[tokio::test(start_paused = true)]
@@ -263,7 +353,7 @@ pub(crate) mod tests {
             .mount(&server)
             .await;
         let url = format!("{}/v1/audio/transcriptions", server.uri());
-        let stt = Stt::remote(url.clone(), "whisper-1".into());
+        let stt = Stt::remote(url.clone(), "whisper-1".into(), None, vec![]);
 
         let started = tokio::time::Instant::now();
         let error = tokio::time::timeout(
@@ -295,7 +385,7 @@ pub(crate) mod tests {
             .await;
         let url = format!("{}/v1/audio/transcriptions", server.uri());
 
-        let error = Stt::remote(url.clone(), "whisper-1".into())
+        let error = Stt::remote(url.clone(), "whisper-1".into(), None, vec![])
             .transcribe(speech())
             .await
             .unwrap_err();
@@ -312,7 +402,7 @@ pub(crate) mod tests {
             .await;
         let url = format!("{}/v1/audio/transcriptions", server.uri());
 
-        let error = Stt::remote(url.clone(), "whisper-1".into())
+        let error = Stt::remote(url.clone(), "whisper-1".into(), None, vec![])
             .transcribe(speech())
             .await
             .unwrap_err();

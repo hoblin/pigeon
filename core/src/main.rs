@@ -56,6 +56,10 @@ struct Args {
     stt_url: Option<String>,
     #[arg(long, env = "PIGEON_STT_MODEL", default_value = "whisper-1")]
     stt_model: String,
+    #[arg(long, env = "PIGEON_STT_API_KEY_FILE", requires = "stt_url")]
+    stt_api_key_file: Option<PathBuf>,
+    #[arg(long, env = "PIGEON_STT_FIELDS", requires = "stt_url")]
+    stt_fields: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -89,7 +93,12 @@ async fn main() -> Result<()> {
         args.session_dir,
         socket.clone(),
         args.trash,
-        Stt::new(args.stt_url, args.stt_model)?,
+        Stt::new(
+            args.stt_url,
+            args.stt_model,
+            args.stt_api_key_file,
+            args.stt_fields,
+        )?,
     )?;
     let (tailnet, address) = Tailnet::local(args.tailscale).await?;
     let listener = TcpListener::bind((address, args.port))
@@ -118,5 +127,14 @@ mod tests {
         assert!(matches!(args.command, Some(Command::Pair)));
         assert_eq!(args.port, 9000);
         assert_eq!(args.tailscale, PathBuf::from("ts"));
+    }
+
+    #[test]
+    fn a_transcription_key_or_fields_without_a_transcription_url_are_refused() {
+        let key = Args::try_parse_from(["pigeond", "--stt-api-key-file", "key"]);
+        let fields = Args::try_parse_from(["pigeond", "--stt-fields", "language=en"]);
+
+        assert!(key.is_err());
+        assert!(fields.is_err());
     }
 }

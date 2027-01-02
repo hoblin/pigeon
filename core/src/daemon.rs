@@ -1381,6 +1381,8 @@ pub(crate) mod tests {
         let stt = Stt::remote(
             format!("{}/v1/audio/transcriptions", server.uri()),
             "whisper-1".into(),
+            None,
+            vec![],
         );
         let daemon = Daemon::new(
             stand_in(),
