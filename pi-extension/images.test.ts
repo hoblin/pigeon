@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cut, describe } from "./images.ts";
+import { askToDescribeImages, cutOldestImages } from "./images.ts";
 
 type Json = { [key: string]: any };
 
 const LINE =
   "Describe what you found in this image before you read the next one. Older images leave the context; your description is what stays.";
-const limited = (maxRequestBytes: number) => ({ model: { id: "m", inputLimits: { maxRequestBytes } } }) as any;
-const unlimited = { model: { id: "m", inputLimits: {} } } as any;
+const limited = (maxRequestBytes: number) => ({ model: { id: "m", input: ["text", "image"], inputLimits: { maxRequestBytes } } }) as any;
+const unlimited = { model: { id: "m", input: ["text", "image"], inputLimits: {} } } as any;
 const picture = (data: string) => ({ type: "image", data, mimeType: "image/jpeg" });
 const entry = (id: string, message: Json) => ({ sourceEntry: { id, type: "message" }, messages: [message] });
 const asked = (id: string, ...images: Json[]) =>
@@ -25,34 +25,34 @@ const turnEnd = (contextEntries: Json[], pendingMessages: Json[] = [], entries: 
 test("an image a tool returns is followed by the line asking to describe it, for a model with a request-size limit", () => {
   const event = { content: [{ type: "text", text: "Read image file [image/jpeg]" }, picture("abc")], structuredContent: { kept: true } };
 
-  assert.deepEqual(describe(event, limited(1_000)), {
+  assert.deepEqual(askToDescribeImages(event, limited(1_000)), {
     content: [{ type: "text", text: "Read image file [image/jpeg]" }, picture("abc"), { type: "text", text: LINE }],
     structuredContent: { kept: true },
   });
 });
 
 test("a tool result without an image keeps its content", () => {
-  assert.equal(describe({ content: [{ type: "text", text: "file text" }] }, limited(1_000)), undefined);
+  assert.equal(askToDescribeImages({ content: [{ type: "text", text: "file text" }] }, limited(1_000)), undefined);
 });
 
 test("a model without a request-size limit reads images without the line", () => {
-  assert.equal(describe({ content: [picture("abc")] }, unlimited), undefined);
+  assert.equal(askToDescribeImages({ content: [picture("abc")] }, unlimited), undefined);
 });
 
 const session = () => [
-  asked("q1", picture("a".repeat(300))),
+  asked("q1", picture("a".repeat(1_000))),
   reading("r1", "shots/one.png"),
-  read("r1", [{ type: "text", text: "Read image file [image/png]" }, picture("b".repeat(300)), { type: "text", text: LINE }]),
+  read("r1", [{ type: "text", text: "Read image file [image/png]" }, picture("b".repeat(1_000)), { type: "text", text: LINE }]),
   reading("r2", "shots/two.png"),
-  read("r2", [picture("c".repeat(300))]),
+  read("r2", [picture("c".repeat(1_000))]),
   reading("r3", "shots/three.png"),
-  read("r3", [picture("d".repeat(300))]),
+  read("r3", [picture("d".repeat(1_000))]),
 ];
 
 test("a context over the limit loses its oldest images, from the top, until they add up to half the limit, and keeps its text", () => {
   const earlier = { type: "custom", customType: "other", data: {} };
 
-  const result = cut(turnEnd(session(), [], [earlier]), limited(1_000));
+  const result = cutOldestImages(turnEnd(session(), [], [earlier]), limited(4_000));
 
   assert.deepEqual(result, {
     entries: [
@@ -81,7 +81,7 @@ test("images already cut are not counted again, so the next cut starts at the ol
   const [, , , ...rest] = session();
   const context = [asked("q1"), read("r1", [{ type: "text", text: "[Image out of context: shots/one.png]" }]), ...rest];
 
-  const result = cut(turnEnd(context), limited(1_000));
+  const result = cutOldestImages(turnEnd(context), limited(1_000));
 
   assert.deepEqual(
     result?.entries.map((edit: Json) => [edit.targetId, edit.replacement.content]),
@@ -93,15 +93,36 @@ test("images already cut are not counted again, so the next cut starts at the ol
 });
 
 test("a context under the limit keeps every image", () => {
-  assert.equal(cut(turnEnd(session()), limited(100_000)), undefined);
+  assert.equal(cutOldestImages(turnEnd(session()), limited(100_000)), undefined);
 });
 
 test("photos waiting to be sent count toward the next request", () => {
   const waiting = [{ role: "user", content: [picture("e".repeat(2_000))] }];
 
-  assert.equal(cut(turnEnd(session(), waiting), limited(3_000))?.entries[0].targetId, "q1");
+  assert.equal(cutOldestImages(turnEnd(session(), waiting), limited(3_000))?.entries[0].targetId, "q1");
 });
 
 test("a model without a request-size limit keeps every image", () => {
-  assert.equal(cut(turnEnd(session()), unlimited), undefined);
+  assert.equal(cutOldestImages(turnEnd(session()), unlimited), undefined);
+});
+
+test("a model that takes no images gets neither the line nor the cut", () => {
+  const blind = { model: { id: "m", input: ["text"], inputLimits: { maxRequestBytes: 1_000 } } } as any;
+
+  assert.equal(askToDescribeImages({ content: [picture("abc")] }, blind), undefined);
+  assert.equal(cutOldestImages(turnEnd(session()), blind), undefined);
+});
+
+const targets = (result: Json | undefined) => result?.entries.map((edit: Json) => edit.targetId);
+
+test("the cut counts bytes, not images, so one heavy image can make up the half alone", () => {
+  const context = [asked("q1", picture("a".repeat(600))), asked("q2", picture("b".repeat(100))), asked("q3", picture("c".repeat(100)))];
+
+  assert.deepEqual(targets(cutOldestImages(turnEnd(context), limited(1_000))), ["q1"]);
+});
+
+test("a turn that overshoots the limit by more than half is cut until the next request fits", () => {
+  const context = ["q1", "q2", "q3", "q4"].map((id) => asked(id, picture(id.repeat(500))));
+
+  assert.deepEqual(targets(cutOldestImages(turnEnd(context), limited(2_000))), ["q1", "q2", "q3"]);
 });
