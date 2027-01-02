@@ -49,7 +49,7 @@ impl Stt {
         url: Option<String>,
         model: String,
         key_file: Option<PathBuf>,
-        fields: Option<String>,
+        query: Option<String>,
     ) -> Result<Self> {
         Ok(match url {
             Some(url) => {
@@ -60,9 +60,9 @@ impl Stt {
                             .with_context(|| format!("reading the key in {}", path.display()))
                     })
                     .transpose()?;
-                let fields = fields
-                    .map(|fields| {
-                        url::form_urlencoded::parse(fields.as_bytes())
+                let fields = query
+                    .map(|query| {
+                        url::form_urlencoded::parse(query.as_bytes())
                             .into_owned()
                             .collect()
                     })
@@ -171,15 +171,15 @@ impl Whisper {
 
 impl Remote {
     async fn transcribe(&self, wav: Vec<u8>) -> Result<String> {
-        let form = self.fields.iter().fold(
-            Form::new().text("model", self.model.clone()).part(
-                "file",
-                Part::bytes(wav)
-                    .file_name("audio.wav")
-                    .mime_str("audio/wav")?,
-            ),
-            |form, (name, value)| form.text(name.clone(), value.clone()),
+        let mut form = Form::new().text("model", self.model.clone()).part(
+            "file",
+            Part::bytes(wav)
+                .file_name("audio.wav")
+                .mime_str("audio/wav")?,
         );
+        for (name, value) in &self.fields {
+            form = form.text(name.clone(), value.clone());
+        }
         let mut request = self
             .client
             .post(&self.url)
