@@ -91,6 +91,27 @@ struct MessageTests {
         #expect(find.detail == "hidden: true, limit: 20, pattern: *.swift")
     }
 
+    @Test func theWholeCallLeadsWithItsCommandOrPathInFullThenEveryOtherArgumentOnALineOfItsOwn() throws {
+        let bash = try call(#"{"command":"cd \"/run/media/hoblin/Photos\" && convert a.jpg -y && echo ok","timeout":60}"#)
+        let read = try call(#"{"path":"README.md","limit":20,"offset":5}"#)
+        let find = try call(#"{"pattern":"*.swift","hidden":true}"#)
+        #expect(bash.call(besides: nil) == "cd \"/run/media/hoblin/Photos\" && convert a.jpg -y && echo ok\ntimeout: 60")
+        #expect(read.call(besides: nil) == "README.md\nlimit: 20\noffset: 5")
+        #expect(find.call(besides: nil) == "hidden: true\npattern: *.swift")
+    }
+
+    @Test func theWholeCallLeavesOutWhatItsDiffDrawsButNotWhenThereIsNoDiff() throws {
+        let write = try call(name: "write", #"{"path":"a.txt","content":"a"}"#)
+        let edit = try call(name: "edit", #"{"path":"a.rb","edits":[{"oldText":"a","newText":"b"}]}"#)
+        let older = try call(name: "edit", #"{"path":"a.rb","oldText":"a","newText":"b"}"#)
+        let diff = Diff("+1 b")
+        #expect(write.call(besides: diff) == "a.txt")
+        #expect(edit.call(besides: diff) == "a.rb")
+        #expect(older.call(besides: diff) == "a.rb")
+        #expect(write.call(besides: nil) == "a.txt\ncontent: a")
+        #expect(edit.call(besides: nil) == "a.rb\nedits: [{newText: b, oldText: a}]")
+    }
+
     @Test func keepsTheArgumentNamesAToolGaveThem() throws {
         let edit = try call(#"{"file_path":"README.md","old_string":"a"}"#)
         #expect(edit.arguments.keys.sorted() == ["file_path", "old_string"])

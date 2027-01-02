@@ -276,6 +276,19 @@ public struct ToolCall: Decodable, Equatable, Sendable {
         return arguments.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.text)" }.joined(separator: ", ")
     }
 
+    /// Pi's `write` content and `edit` replacements: its current `edits`, and the top-level pair older sessions carry.
+    private static let drawnByDiff: Set = ["content", "edits", "oldText", "newText"]
+
+    public func call(besides diff: Diff?) -> String {
+        let main = arguments["command"] != nil ? "command" : arguments["path"] != nil ? "path" : nil
+        let others = arguments
+            .filter { $0.key != main && (diff == nil || !Self.drawnByDiff.contains($0.key)) }
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key): \($0.value.text)" }
+        let lead = main.flatMap { arguments[$0]?.text }
+        return ([lead].compactMap { $0 } + others).joined(separator: "\n")
+    }
+
     public var letter: Letter? {
         guard name == "send_to_session", let to = arguments["session_name"]?.text else { return nil }
         return Letter(session: to, text: arguments["message"]?.text ?? "")

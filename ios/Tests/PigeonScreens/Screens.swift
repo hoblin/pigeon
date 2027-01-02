@@ -91,6 +91,24 @@ struct Screens {
         try await shoot("\(state)-\(level.rawValue)", ConversationView(store: store, id: state).defaultAppStorage(defaults))
     }
 
+    @Test func toolExpanded() async throws {
+        let bash = try decode(ToolCall.self, #"""
+        {"id":"1","name":"bash","arguments":{"command":"cd \"/run/media/hoblin/Photos/2026/Lapland\" && for f in *.heic; do magick \"$f\" \"${f%.heic}.jpg\"; done && ffmpeg -framerate 2 -pattern_type glob -i '*.jpg' -y lapland.mp4 && echo ok","timeout":600}}
+        """#)
+        let ran = try decode(Message.self, #"{"role":"toolResult","toolCallId":"1","content":[{"type":"text","text":"ok"}]}"#)
+        let edit = try decode(ToolCall.self, #"{"id":"2","name":"edit","arguments":{"path":"ios/Sources/PigeonKit/Models.swift","edits":[{"oldText":"let a = 1","newText":"let a = 2"}]}}"#)
+        let edited = try decode(Message.self, #"{"role":"toolResult","toolCallId":"2","content":[],"details":{"diff":" 1 import Foundation\n-2 let a = 1\n+2 let a = 2"}}"#)
+        let read = try decode(ToolCall.self, #"{"id":"3","name":"read","arguments":{"path":"docs/protocol.md","offset":40,"limit":80}}"#)
+        try await shoot("tool-expanded", ScrollView {
+            VStack(spacing: 14) {
+                ToolCallView(call: bash, result: ran, running: false, expanded: true)
+                ToolCallView(call: edit, result: edited, running: false, expanded: true)
+                ToolCallView(call: read, result: nil, running: true, expanded: true)
+            }
+            .padding()
+        })
+    }
+
     @Test func displaySettings() async throws {
         var display = Display()
         display.tools = .short
@@ -265,6 +283,10 @@ struct Screens {
         let running = Task { await store.run() }
         try await until { store.link == .online }
         return (store, running)
+    }
+
+    private func decode<Value: Decodable>(_ type: Value.Type, _ json: String) throws -> Value {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
     private func until(_ condition: () -> Bool) async throws {
