@@ -267,26 +267,36 @@ public struct ToolCall: Decodable, Equatable, Sendable {
         }
     }
 
-    public func diff(given result: Message) -> Diff? {
-        result.isError ? nil : result.diff ?? written
+    public func diff(given result: Message?) -> Diff? {
+        guard let result else { return written }
+        return result.isError ? nil : result.diff ?? written
     }
 
+    public func expands(given result: Message?) -> Bool {
+        !arguments.isEmpty || result?.text.isEmpty == false || diff(given: result) != nil
+    }
+
+    private var lead: String? { ["command", "path"].first { arguments[$0] != nil } }
+
     public var detail: String {
-        if let argument = arguments["command"] ?? arguments["path"] { return argument.text }
+        if let lead, let argument = arguments[lead] { return argument.text }
         return arguments.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.text)" }.joined(separator: ", ")
     }
 
     /// Pi's `write` content and `edit` replacements: its current `edits`, and the top-level pair older sessions carry.
     private static let drawnByDiff: Set = ["content", "edits", "oldText", "newText"]
 
-    public func call(besides diff: Diff?) -> String {
-        let main = arguments["command"] != nil ? "command" : arguments["path"] != nil ? "path" : nil
+    public func fullArguments(besidesDiff: Bool) -> String {
         let others = arguments
-            .filter { $0.key != main && (diff == nil || !Self.drawnByDiff.contains($0.key)) }
+            .filter { $0.key != lead && !(besidesDiff && Self.drawnByDiff.contains($0.key)) }
             .sorted { $0.key < $1.key }
             .map { "\($0.key): \($0.value.text)" }
-        let lead = main.flatMap { arguments[$0]?.text }
-        return ([lead].compactMap { $0 } + others).joined(separator: "\n")
+        let lines = ([lead.flatMap { arguments[$0]?.text }].compactMap { $0 } + others)
+            .joined(separator: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+        guard lines.count > Diff.shown else { return lines.joined(separator: "\n") }
+        return (lines.prefix(Diff.shown) + ["… \(lines.count - Diff.shown) more lines"]).joined(separator: "\n")
     }
 
     public var letter: Letter? {

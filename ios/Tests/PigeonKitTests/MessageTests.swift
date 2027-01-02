@@ -91,25 +91,48 @@ struct MessageTests {
         #expect(find.detail == "hidden: true, limit: 20, pattern: *.swift")
     }
 
-    @Test func theWholeCallLeadsWithItsCommandOrPathInFullThenEveryOtherArgumentOnALineOfItsOwn() throws {
-        let bash = try call(#"{"command":"cd \"/run/media/hoblin/Photos\" && convert a.jpg -y && echo ok","timeout":60}"#)
+    @Test func theFullArgumentsLeadWithTheCommandOrPathThenEachOtherArgumentOnItsOwnLine() throws {
+        let bash = try call(#"{"command":"cd ~/Pictures/trip && echo ok","timeout":60}"#)
         let read = try call(#"{"path":"README.md","limit":20,"offset":5}"#)
         let find = try call(#"{"pattern":"*.swift","hidden":true}"#)
-        #expect(bash.call(besides: nil) == "cd \"/run/media/hoblin/Photos\" && convert a.jpg -y && echo ok\ntimeout: 60")
-        #expect(read.call(besides: nil) == "README.md\nlimit: 20\noffset: 5")
-        #expect(find.call(besides: nil) == "hidden: true\npattern: *.swift")
+        #expect(bash.fullArguments(besidesDiff: false) == "cd ~/Pictures/trip && echo ok\ntimeout: 60")
+        #expect(read.fullArguments(besidesDiff: false) == "README.md\nlimit: 20\noffset: 5")
+        #expect(find.fullArguments(besidesDiff: false) == "hidden: true\npattern: *.swift")
     }
 
-    @Test func theWholeCallLeavesOutWhatItsDiffDrawsButNotWhenThereIsNoDiff() throws {
+    @Test func theFullArgumentsLeaveOutOnlyWhatTheDiffDrawsAndOnlyWhenOneIsDrawn() throws {
         let write = try call(name: "write", #"{"path":"a.txt","content":"a"}"#)
-        let edit = try call(name: "edit", #"{"path":"a.rb","edits":[{"oldText":"a","newText":"b"}]}"#)
+        let edit = try call(name: "edit", #"{"path":"a.rb","edits":[{"oldText":"a","newText":"b"}],"dryRun":true}"#)
         let older = try call(name: "edit", #"{"path":"a.rb","oldText":"a","newText":"b"}"#)
-        let diff = Diff("+1 b")
-        #expect(write.call(besides: diff) == "a.txt")
-        #expect(edit.call(besides: diff) == "a.rb")
-        #expect(older.call(besides: diff) == "a.rb")
-        #expect(write.call(besides: nil) == "a.txt\ncontent: a")
-        #expect(edit.call(besides: nil) == "a.rb\nedits: [{newText: b, oldText: a}]")
+        #expect(write.fullArguments(besidesDiff: true) == "a.txt")
+        #expect(edit.fullArguments(besidesDiff: true) == "a.rb\ndryRun: true")
+        #expect(older.fullArguments(besidesDiff: true) == "a.rb")
+        #expect(edit.fullArguments(besidesDiff: false) == "a.rb\ndryRun: true\nedits: [{newText: b, oldText: a}]")
+    }
+
+    @Test func longArgumentsKeepTheirFirstLinesAndCountTheRest() throws {
+        let content = (1...250).map { "l\($0)" }.joined(separator: "\\n")
+        let arguments = try call(name: "write", #"{"path":"a.txt","content":"\#(content)"}"#).fullArguments(besidesDiff: false)
+            .split(separator: "\n")
+        #expect(arguments.count == 201)
+        #expect(arguments[199] == "l199")
+        #expect(arguments.last == "… 51 more lines")
+    }
+
+    @Test func aWriteStillRunningShowsWhatItIsWriting() throws {
+        let write = try call(name: "write", #"{"path":"a.txt","content":"a"}"#)
+        #expect(write.diff(given: nil)?.lines.map(\.text) == ["+1 a"])
+    }
+
+    @Test func aToolCallOpensToShowItsArgumentsOrWhatItGaveBack() throws {
+        let running = try call(#"{"command":"ls"}"#)
+        let bare = try call("{}")
+        let output = try decode(#"{"role":"toolResult","toolCallId":"1","content":[{"type":"text","text":"ok"}]}"#)
+        let silent = try decode(#"{"role":"toolResult","toolCallId":"1","content":[]}"#)
+        #expect(running.expands(given: nil))
+        #expect(bare.expands(given: output))
+        #expect(!bare.expands(given: silent))
+        #expect(!bare.expands(given: nil))
     }
 
     @Test func keepsTheArgumentNamesAToolGaveThem() throws {

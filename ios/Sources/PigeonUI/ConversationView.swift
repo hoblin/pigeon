@@ -439,14 +439,14 @@ struct ToolCallView: View {
     }
 
     var body: some View {
-        let diff = result.flatMap { call.diff(given: $0) }
+        let diff = call.diff(given: result)
         VStack(alignment: .leading, spacing: 6) {
-            if !call.arguments.isEmpty || result?.text.isEmpty == false || diff != nil {
+            if call.expands(given: result) {
                 DisclosureGroup(isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 8) {
-                        let whole = call.call(besides: diff)
-                        if !whole.isEmpty {
-                            Text(whole)
+                        let arguments = call.fullArguments(besidesDiff: diff != nil)
+                        if !arguments.isEmpty {
+                            Text(arguments)
                                 .textSelection(.enabled)
                         }
                         if let diff {
