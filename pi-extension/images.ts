@@ -12,6 +12,7 @@ export function keepImagesUnderLimit(pi: ExtensionAPI) {
     return { content: [...event.content, { type: "text", text: DESCRIBE }], structuredContent: event.structuredContent };
   });
   pi.on("context_with_system", (event: Json, ctx) => {
+    unsaved = [];
     const limit = requestLimit(ctx);
     if (!limit) return;
     const size = Buffer.byteLength(JSON.stringify(event.messages));
@@ -19,7 +20,7 @@ export function keepImagesUnderLimit(pi: ExtensionAPI) {
     const edits = cutOldest(ctx.sessionManager.buildSessionProjection().entries, Math.max(limit / 2, size - limit));
     unsaved = edits.map(({ edit }) => edit);
     const cut = new Map(edits.map(({ key, edit }) => [key, edit.replacement.content]));
-    return { messages: event.messages.map((message: Json) => (cut.has(keyOf(message)) ? { ...message, content: cut.get(keyOf(message)) } : message)) };
+    return { messages: event.messages.map((message: Json) => (cut.has(messageKey(message)) ? { ...message, content: cut.get(messageKey(message)) } : message)) };
   });
   pi.on("turn_end", (event: Json) => {
     if (!unsaved.length) return;
@@ -43,13 +44,13 @@ function cutOldest(entries: Json[], bytesToCut: number) {
     const path = paths.get(message.toolCallId);
     const placeholder = { type: "text", text: path ? `[Image out of context: ${path}]` : "[Image out of context]" };
     const content = message.content.map((block: Json) => (isImage(block) ? placeholder : block));
-    edits.push({ key: keyOf(message), edit: { type: "context_edit", targetId: sourceEntry.id, replacement: { content } } });
+    edits.push({ key: messageKey(message), edit: { type: "context_edit", targetId: sourceEntry.id, replacement: { content } } });
     removed += message.content.filter(isImage).reduce((total: number, image: Json) => total + image.data.length, 0);
   }
   return edits;
 }
 
-const keyOf = (message: Json) => `${message.role} ${message.timestamp} ${message.toolCallId ?? ""}`;
+const messageKey = (message: Json) => `${message.role} ${message.timestamp} ${message.toolCallId ?? ""}`;
 
 function pathsByCall(entries: Json[]): Map<string, string> {
   const calls = entries.flatMap(({ messages }) => messages.filter((message: Json) => message.role === "assistant"));

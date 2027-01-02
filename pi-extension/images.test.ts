@@ -69,7 +69,7 @@ test("a request over the limit goes out without its oldest images, from the top,
   assert.deepEqual(sent[6].content, [picture("d".repeat(1_000))]);
 });
 
-test("an image read again later stays in the request where the session keeps it", () => {
+test("the cut is made by message, so the same image read again later stays in the request", () => {
   const same = picture("s".repeat(1_000));
   const images = extension(limited(3_000), [reading("r1", "a.png"), read("r1", [same]), reading("r2", "b.png"), read("r2", [picture("t".repeat(1_000))]), reading("r3", "a.png"), read("r3", [same])]);
 
@@ -99,16 +99,16 @@ test("the cut a request went out with is stored in the session at the end of its
   assert.equal(images.turnEnd(), undefined);
 });
 
-test("a cut not yet stored is stored once, however many requests went out with it", () => {
+test("a cut left unstored is dropped once a later request no longer needs it", () => {
   const images = extension(limited(4_000), session());
 
   images.request();
-  images.request();
+  images.request([]);
 
-  assert.deepEqual(targets(images.turnEnd()), ["q1", "r1"]);
+  assert.equal(images.turnEnd(), undefined);
 });
 
-test("a photo sent to an idle session is counted before its first request", () => {
+test("each request is measured as it goes out, a photo just sent included", () => {
   const history = [asked("q1", picture("a".repeat(3_000))), asked("q2", picture("b".repeat(1_000)))];
   const images = extension(limited(5_000), history);
   const photo = { role: "user", content: [{ type: "text", text: "And this?" }, picture("e".repeat(1_500))], timestamp: ++clock };
