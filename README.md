@@ -70,7 +70,7 @@ sudo ufw allow in on tailscale0 to any port 8780 proto tcp
 pi install git:github.com/hoblin/pigeon
 ```
 
-This installs Pigeon's Pi package; `pi list` shows it. From now on, every `pi` you start in a terminal shows up on the phone. The extension also names your sessions, lets Pi search and read its earlier sessions, and lets one session message and run others. [How pigeond works](docs/pigeond.md#sessions) describes these tools.
+This installs Pigeon's Pi package; `pi list` shows it. From now on, every `pi` you start in a terminal shows up on the phone. The extension also names your sessions, lets Pi search and read its earlier sessions, lets one session message and run others, and keeps a session's images under the model's request-size limit. [How pigeond works](docs/pigeond.md#sessions) describes these.
 
 ## Install the app
 

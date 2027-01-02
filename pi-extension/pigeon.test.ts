@@ -103,7 +103,7 @@ class Pi {
       mode,
       cwd: "/work/project",
       ui: this.ui,
-      model: { provider: "stand-in", id: "stand-in", api: "anthropic-messages" },
+      model: { provider: "stand-in", id: "stand-in", api: "anthropic-messages", input: ["text"] },
       isIdle: () => this.idle,
       abort: () => {
         this.aborted = true;
@@ -423,7 +423,7 @@ test("state and messages come from the terminal session", async () => {
   const messages = await pigeond.call({ id: "2", type: "get_messages" });
 
   assert.deepEqual(state.data, {
-    model: { provider: "stand-in", id: "stand-in", api: "anthropic-messages" },
+    model: { provider: "stand-in", id: "stand-in", api: "anthropic-messages", input: ["text"] },
     thinkingLevel: "medium",
     isStreaming: true,
     isCompacting: false,
@@ -732,6 +732,24 @@ for (const mode of ["rpc", "tui"]) {
     const results = await Promise.all(pi.handlers.get("session_before_compact")!.map((handler) => handler(event, pi.ctx)));
 
     assert.equal(results.find(Boolean)?.compaction.firstKeptEntryId, "e0");
+  });
+
+  test(`a ${mode} Pi keeps its images under the model's request-size limit through the extension`, async () => {
+    const pi = unnamed({}, mode);
+    pi.ctx.model = { ...pi.ctx.model, input: ["text", "image"], inputLimits: { maxRequestBytes: 1_000 } };
+    const photo = { type: "image", data: "x".repeat(2_000), mimeType: "image/jpeg" };
+    const asked = { role: "user", content: [photo] };
+    pi.ctx.sessionManager.buildSessionProjection = () => ({ entries: [{ sourceEntry: { id: "q1" }, messages: [asked] }] });
+    const handled = async (type: string, event: Json) =>
+      (await Promise.all(pi.handlers.get(type)!.map((handler) => handler(event, pi.ctx)))).find(Boolean) as Json;
+
+    const read = await handled("tool_result", { content: [photo] });
+    const request = await handled("context_with_system", { messages: [asked] });
+    const boundary = await handled("turn_end", { entries: [] });
+
+    assert.equal(read.content.length, 2);
+    assert.equal(request.messages[0].content[0].type, "text");
+    assert.equal(boundary.entries[0].targetId, "q1");
   });
 
   test(`a ${mode} Pi is given every session tool`, () => {
