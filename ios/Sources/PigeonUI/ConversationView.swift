@@ -444,7 +444,7 @@ struct ToolCallView: View {
             if call.expands(given: result) {
                 DisclosureGroup(isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 8) {
-                        let arguments = call.fullArguments(besidesDiff: diff != nil)
+                        let arguments = call.fullArguments(given: result)
                         if !arguments.isEmpty {
                             Text(arguments)
                                 .textSelection(.enabled)

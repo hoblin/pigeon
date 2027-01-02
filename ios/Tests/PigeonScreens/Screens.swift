@@ -93,7 +93,7 @@ struct Screens {
 
     @Test func toolExpanded() async throws {
         let bash = try decode(ToolCall.self, #"""
-        {"id":"1","name":"bash","arguments":{"command":"cd \"$HOME/Pictures/2026/Lapland trip\" &&for f in *.heic; do magick \"$f\" \"${f%.heic}.jpg\"; done && ffmpeg -framerate 2 -pattern_type glob -i '*.jpg' -y lapland.mp4 && echo ok","timeout":600}}
+        {"id":"1","name":"bash","arguments":{"command":"cd \"$HOME/Pictures/2026/Lapland trip\" && for f in *.heic; do magick \"$f\" \"${f%.heic}.jpg\"; done && ffmpeg -framerate 2 -pattern_type glob -i '*.jpg' -y lapland.mp4 && echo ok","timeout":600}}
         """#)
         let ran = try decode(Message.self, #"{"role":"toolResult","toolCallId":"1","content":[{"type":"text","text":"ok"}]}"#)
         let edit = try decode(ToolCall.self, #"{"id":"2","name":"edit","arguments":{"path":"ios/Sources/PigeonKit/Models.swift","edits":[{"oldText":"let a = 1","newText":"let a = 2"}]}}"#)
