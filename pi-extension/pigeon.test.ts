@@ -739,20 +739,17 @@ for (const mode of ["rpc", "tui"]) {
     pi.ctx.model = { ...pi.ctx.model, input: ["text", "image"], inputLimits: { maxRequestBytes: 1_000 } };
     const photo = { type: "image", data: "x".repeat(2_000), mimeType: "image/jpeg" };
     const asked = { role: "user", content: [photo] };
-    const turn = {
-      entries: [],
-      context: {
-        contextEntries: [{ sourceEntry: { id: "q1" }, messages: [asked] }],
-        llmMessages: [asked],
-        pendingMessages: [],
-      },
-    };
+    pi.ctx.sessionManager.buildSessionProjection = () => ({ entries: [{ sourceEntry: { id: "q1" }, messages: [asked] }] });
+    const handled = async (type: string, event: Json) =>
+      (await Promise.all(pi.handlers.get(type)!.map((handler) => handler(event, pi.ctx)))).find(Boolean) as Json;
 
-    const [read] = await Promise.all(pi.handlers.get("tool_result")!.map((handler) => handler({ content: [photo] }, pi.ctx)));
-    const [boundary] = await Promise.all(pi.handlers.get("turn_end")!.map((handler) => handler(turn, pi.ctx)));
+    const read = await handled("tool_result", { content: [photo] });
+    const request = await handled("context_with_system", { messages: [asked] });
+    const boundary = await handled("turn_end", { entries: [] });
 
-    assert.equal((read as Json).content.length, 2);
-    assert.equal((boundary as Json).entries[0].targetId, "q1");
+    assert.equal(read.content.length, 2);
+    assert.equal(request.messages[0].content[0].type, "text");
+    assert.equal(boundary.entries[0].targetId, "q1");
   });
 
   test(`a ${mode} Pi is given every session tool`, () => {

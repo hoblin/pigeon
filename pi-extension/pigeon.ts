@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { compact } from "./compaction.ts";
-import { askToDescribeImages, cutOldestImages } from "./images.ts";
+import { keepImagesUnderLimit } from "./images.ts";
 import { nameSession, renameTool, text } from "./naming.ts";
 import { peerTools } from "./peers.ts";
 import { recallTools } from "./recall.ts";
@@ -70,8 +70,7 @@ export default function pigeon(pi: ExtensionAPI, env = process.env) {
   for (const tool of [...recallTools(path), ...peerTools(path)]) pi.registerTool(tool);
   pi.on("session_before_compact", () => bridge?.compaction(true, { type: "compaction_start" }));
   pi.on("session_before_compact", (event: Json, ctx) => compact(event, ctx));
-  pi.on("tool_result", (event: Json, ctx) => askToDescribeImages(event, ctx));
-  pi.on("turn_end", (event: Json, ctx) => cutOldestImages(event, ctx));
+  keepImagesUnderLimit(pi);
   pi.on("session_compact", () => bridge?.compaction(false, { type: "compaction_end" }));
   pi.on("session_compact_failed", (event: Json) =>
     bridge?.compaction(false, { type: "compaction_end", errorMessage: event.errorMessage }),
